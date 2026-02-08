@@ -1,3 +1,12 @@
+python-debian (1.1.0~bpo13+1) UNRELEASED; urgency=medium
+
+  * Rebuild for trixie-backports.
+  * Requested by the `debputy` maintainer to enable them
+    to drop their vendored copy of `python-debian`.
+
+
+ -- Niels Thykier <niels@thykier.net>  Sun, 08 Feb 2026 14:18:51 +0000
+
 python-debian (1.1.0) unstable; urgency=medium
 
   [ Colin Watson ]
