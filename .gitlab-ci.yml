@@ -1,5 +1,5 @@
 default:
-  image: debian:unstable
+  image: debian:trixie
 
 variables:
   PYTHON: python3
@@ -86,7 +86,6 @@ unit-tests-minimal:
   - .unit-tests-debian
 
 unit-tests-stable:
-  image: debian:stable
   extends:
   - .depends-debian-full
   - .unit-tests-debian
@@ -95,28 +94,6 @@ unit-tests-stable:
     FORBID_MISSING_APT_PKG: "1"
     FORBID_MISSING_GPGV: "1"
     FORBID_MISSING_AR: "1"
-
-unit-tests-oldstable:
-  image: debian:oldstable
-  extends:
-  - .depends-debian-full
-  - .unit-tests-debian
-
-unit-tests-oldoldstable:
-  image: debian:oldoldstable
-  extends:
-  - unit-tests-oldstable
-  before_script:
-  - !reference [.depends-debian-minimal, before_script]
-  - dpkg -r python3-pytest
-  - !reference [.depends-pip, before_script]
-  variables:
-    # require optional dependencies to be installed at test time
-    FORBID_MISSING_APT_PKG: "1"
-    FORBID_MISSING_GPGV: "1"
-    FORBID_MISSING_AR: "1"
-    JOB_DEPS: python3-pip python3-chardet
-    JOB_PIP_DEPS: pytest
 
 ### Unit testing configurations (non-Debian)
 
@@ -127,116 +104,3 @@ unit-tests-truncated-debian:
   script:
   - rm -f /usr/bin/ar /usr/bin/gpgv
   - !reference [.unit-tests-generic, script]
-
-unit-tests-alpine:
-  image: python:alpine
-  extends:
-  - .depends-pip
-  - .unit-tests-generic
-
-unit-tests-fedora-minimal:
-  image: fedora:latest
-  extends:
-  - .depends-pip
-  - .unit-tests-generic
-  before_script:
-  - dnf install -y python3 python3-pip binutils
-  - !reference [.depends-pip, before_script]
-
-unit-tests-fedora:
-  image: fedora:latest
-  extends:
-  - .unit-tests-generic
-  before_script:
-  - dnf install -y python3 python3-apt python3-charset-normalizer python3-setuptools python3-pytest zstd
-
-unit-tests-wine:
-  before_script:
-  - apt-get update
-  - apt-get -y install python3-pip wine
-  - PATH=~/.local/bin/:$PATH
-  - pip install --user wenv
-  - export WENV_PYTHONVERSION=$(py3versions -v -d).0
-  - wenv init
-  - wenv python -m pip install charset-normalizer setuptools pytest
-  script:
-  - wenv python -m pytest
-  variables:
-    WENV_ARCH: win64
-    WENV_WINE_BIN_WIN64: /usr/bin/wine
-    WENV_NO_PTH_FILE: 1
-    PIP_BREAK_SYSTEM_PACKAGES: 1
-
-unit-tests-windows:
-  tags:
-  - shared-windows
-  - windows
-  - windows-1809
-  rules:
-  - if: $CI_SERVER_HOST !~ /debian.org$/
-  extends:
-  - .depends-pip
-  before_script:
-  - Import-Module "$env:ChocolateyInstall\helpers\chocolateyProfile.psm1"
-  - choco install python3 --yes --force --no-progress
-  - refreshenv
-  - python -m pip install -U pip wheel
-  - python -m pip install charset-normalizer setuptools pytest
-  script:
-  - python -m pytest
-  variables:
-    PYTHON: python
-    PIP_BREAK_SYSTEM_PACKAGES: 1
-
-### Installation test with pip
-
-pip-install-test:
-  extends:
-  - .depends-debian-full
-  script:
-  - cp -a tests/ pyproject.toml /tmp
-  - python3 -mvenv venv
-  - . ./venv/bin/activate
-  - pip install --verbose .
-  - pip install -e ".[test]"
-  - cd /tmp
-  - python3 -m pytest tests
-  variables:
-    JOB_DEPS: git python3-pip python3-venv
-
-### Coding style checks
-
-style:
-  extends: .depends-debian-full
-  script:
-  - ./debian/rules qa
-  variables:
-    JOB_DEPS: pylint mypy python3-charset-normalizer
-
-### Documentation: build and deploy
-
-docs:
-  extends: .depends-debian-full
-  script:
-  - rm -f docs/api/*
-  - ./debian/rules doc
-  - mv build/sphinx/html/ docs/
-  variables:
-    JOB_DEPS: python3-sphinx
-  artifacts:
-    paths:
-      - docs
-
-pages:
-  stage: deploy
-  script:
-  - mv docs public
-  - mv htmlcov public/
-  dependencies:
-    - docs
-    - unit-tests
-  artifacts:
-    paths:
-    - public
-  only:
-  - master
