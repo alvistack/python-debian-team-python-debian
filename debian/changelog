@@ -1,8 +1,10 @@
 python-debian (1.1.0~bpo13+1) UNRELEASED; urgency=medium
 
   * Rebuild for trixie-backports.
-  * Requested by the `debputy` maintainer to enable them
-    to drop their vendored copy of `python-debian`.
+    - Requested by the `debputy` maintainer to enable them
+      to drop their vendored copy of `python-debian`.
+  * Remove some irrelevant CI jobs that do not affect the
+    backported version and would only waste resources.
 
 
  -- Niels Thykier <niels@thykier.net>  Sun, 08 Feb 2026 14:18:51 +0000
