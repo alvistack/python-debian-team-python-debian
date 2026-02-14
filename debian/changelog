@@ -1,4 +1,4 @@
-python-debian (1.1.0~bpo13+1) UNRELEASED; urgency=medium
+python-debian (1.1.0~bpo13+1) trixie-backports; urgency=medium
 
   * Rebuild for trixie-backports.
     - Requested by the `debputy` maintainer to enable them
@@ -7,7 +7,7 @@ python-debian (1.1.0~bpo13+1) UNRELEASED; urgency=medium
     backported version and would only waste resources.
 
 
- -- Niels Thykier <niels@thykier.net>  Sun, 08 Feb 2026 14:18:51 +0000
+ -- Niels Thykier <niels@thykier.net>  Sat, 14 Feb 2026 07:51:18 +0000
 
 python-debian (1.1.0) unstable; urgency=medium
 
