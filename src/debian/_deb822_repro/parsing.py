@@ -787,18 +787,16 @@ class GenericContentBasedInterpretation(Interpretation[T], Generic[T, VE]):
 
     def _high_level_interpretation(
         self,
-        kvpair_element,  # type: Deb822KeyValuePairElement
-        proxy_element,  # type: Deb822InterpretationProxyElement
-        discard_comments_on_read=True,  # type: bool
-    ):
-        # type: (...) -> T
+        kvpair_element: Deb822KeyValuePairElement,
+        proxy_element: Deb822InterpretationProxyElement,
+        discard_comments_on_read: bool = True,
+    ) -> T:
         raise NotImplementedError  # pragma: no cover
 
     def _parse_stream(
-        self, buffered_iterator  # type: BufferingIterator[Deb822Token]
-    ):
-        # type: (...) -> Iterable[Union[Deb822Token, VE]]
-
+        self,
+        buffered_iterator: BufferingIterator[Deb822Token],
+    ) -> Iterable[Union[Deb822Token, VE]]:
         value_parser = self._value_parser
         for token in buffered_iterator:
             if isinstance(token, Deb822ValueToken):
@@ -807,12 +805,12 @@ class GenericContentBasedInterpretation(Interpretation[T], Generic[T, VE]):
                 yield token
 
     def _parse_kvpair(
-        self, kvpair  # type: Deb822KeyValuePairElement
-    ):
-        # type: (...) -> Deb822InterpretationProxyElement
+        self,
+        kvpair: Deb822KeyValuePairElement,
+    ) -> Deb822InterpretationProxyElement:
         value_element = kvpair.value_element
         content = value_element.convert_to_text()
-        token_list = []  # type: List['TokenOrElement']
+        token_list: list['TokenOrElement'] = []
         token_list.extend(self._parse_str(content))
         return Deb822InterpretationProxyElement(value_element, token_list)
 
@@ -1051,9 +1049,10 @@ class Deb822Element(Locatable):
                 yield part
 
     def iter_recurse(
-        self, *, only_element_or_token_type=None  # type: Optional[Type[TE]]
-    ):
-        # type: (...) -> Iterable[TE]
+        self,
+        *,
+        only_element_or_token_type: Type[TE] | None = None
+    ) -> Iterable[TE]:
         for part in self.iter_parts():
             if only_element_or_token_type is None or isinstance(
                 part, only_element_or_token_type
@@ -2100,9 +2099,9 @@ class Deb822ParagraphElement(Deb822Element, Deb822ParagraphToStrWrapperMixin, AB
         raise NotImplementedError  # pragma: no cover
 
     def sort_fields(
-        self, key=None  # type: Optional[Callable[[str], Any]]
-    ):
-        # type: (...) -> None
+        self,
+        key: Callable[[str], Any] | None = None
+    ) -> None:
         """Re-order all fields
 
         :param key: Provide a key function (same semantics as for sorted).  Keep in mind that
@@ -2333,19 +2332,19 @@ class Deb822ParagraphElement(Deb822Element, Deb822ParagraphToStrWrapperMixin, AB
 
     @overload
     def dump(
-        self, fd  # type: IO[bytes]
-    ):
-        # type: (...) -> None
-        pass
+        self,
+        fd: IO[bytes],
+    ) -> None:
+        ...
 
     @overload
     def dump(self) -> str:
-        pass
+        ...
 
     def dump(
-        self, fd=None  # type: Optional[IO[bytes]]
-    ):
-        # type: (...) -> Optional[str]
+        self,
+        fd: IO[bytes] | None = None,
+    ) -> str | None:
         if fd is None:
             return "".join(t.text for t in self.iter_tokens())
         for token in self.iter_tokens():
@@ -2468,8 +2467,10 @@ class Deb822NoDuplicateFieldsParagraphElement(Deb822ParagraphElement):
             original_value.parent_element = None
         value.parent_element = self
 
-    def sort_fields(self, key=None):
-        # type: (Optional[Callable[[str], Any]]) -> None
+    def sort_fields(
+        self,
+        key: Callable[[str], Any] | None = None
+    ) -> None:
         """Re-order all fields
 
         :param key: Provide a key function (same semantics as for sorted).  Keep in mind that
@@ -2845,8 +2846,10 @@ class Deb822DuplicateFieldsParagraphElement(Deb822ParagraphElement):
         node.value.parent_element = None
         self._kvpair_order.remove_node(node)
 
-    def sort_fields(self, key=None):
-        # type: (Optional[Callable[[str], Any]]) -> None
+    def sort_fields(
+        self,
+        key: Callable[[str], Any] | None = None
+    ) -> None:
         """Re-order all fields
 
         :param key: Provide a key function (same semantics as for sorted).   Keep in mind that
@@ -3077,19 +3080,19 @@ class Deb822FileElement(Deb822Element):
 
     @overload
     def dump(
-        self, fd  # type: IO[bytes]
-    ):
-        # type: (...) -> None
-        pass
+        self,
+        fd: IO[bytes]
+    ) -> None:
+        ...
 
     @overload
     def dump(self) -> str:
-        pass
+        ...
 
     def dump(
-        self, fd=None  # type: Optional[IO[bytes]]
-    ):
-        # type: (...) -> Optional[str]
+        self,
+        fd: IO[bytes] | None = None
+    ) -> str | None:
         if fd is None:
             return "".join(t.text for t in self.iter_tokens())
         for token in self.iter_tokens():
