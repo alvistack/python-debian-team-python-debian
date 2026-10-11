@@ -787,8 +787,8 @@ class GenericContentBasedInterpretation(Interpretation[T], Generic[T, VE]):
 
     def _high_level_interpretation(
         self,
-        kvpair_element: Deb822KeyValuePairElement,
-        proxy_element: Deb822InterpretationProxyElement,
+        kvpair_element: "Deb822KeyValuePairElement",
+        proxy_element: "Deb822InterpretationProxyElement",
         discard_comments_on_read: bool = True,
     ) -> T:
         raise NotImplementedError  # pragma: no cover
@@ -806,8 +806,8 @@ class GenericContentBasedInterpretation(Interpretation[T], Generic[T, VE]):
 
     def _parse_kvpair(
         self,
-        kvpair: Deb822KeyValuePairElement,
-    ) -> Deb822InterpretationProxyElement:
+        kvpair: "Deb822KeyValuePairElement",
+    ) -> "Deb822InterpretationProxyElement":
         value_element = kvpair.value_element
         content = value_element.convert_to_text()
         token_list: list['TokenOrElement'] = []
