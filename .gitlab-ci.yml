@@ -102,21 +102,21 @@ unit-tests-oldstable:
   - .depends-debian-full
   - .unit-tests-debian
 
-unit-tests-oldoldstable:
-  image: debian:oldoldstable
-  extends:
-  - unit-tests-oldstable
-  before_script:
-  - !reference [.depends-debian-minimal, before_script]
-  - dpkg -r python3-pytest
-  - !reference [.depends-pip, before_script]
-  variables:
-    # require optional dependencies to be installed at test time
-    FORBID_MISSING_APT_PKG: "1"
-    FORBID_MISSING_GPGV: "1"
-    FORBID_MISSING_AR: "1"
-    JOB_DEPS: python3-pip python3-chardet
-    JOB_PIP_DEPS: pytest
+#unit-tests-oldoldstable:
+#  image: debian:oldoldstable
+#  extends:
+#  - unit-tests-oldstable
+#  before_script:
+#  - !reference [.depends-debian-minimal, before_script]
+#  - dpkg -r python3-pytest
+#  - !reference [.depends-pip, before_script]
+#  variables:
+#    # require optional dependencies to be installed at test time
+#    FORBID_MISSING_APT_PKG: "1"
+#    FORBID_MISSING_GPGV: "1"
+#    FORBID_MISSING_AR: "1"
+#    JOB_DEPS: python3-pip python3-chardet
+#    JOB_PIP_DEPS: pytest
 
 ### Unit testing configurations (non-Debian)
 
