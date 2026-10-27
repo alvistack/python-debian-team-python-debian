@@ -32,6 +32,8 @@ from typing import Iterable, IO
 
 import collections.abc
 
+import itertools
+
 
 def _parse_table_file(fd: IO[str]) -> Iterable[list[str]]:
     for line in fd:
@@ -41,43 +43,260 @@ def _parse_table_file(fd: IO[str]) -> Iterable[list[str]]:
         yield line.split()
 
 
-_QuadTuple = collections.namedtuple("_QuadTuple", ['api_name', 'libc_name', 'os_name', 'cpu_name'])
+_QuadTuple = collections.namedtuple(
+    "_QuadTuple", ["api_name", "libc_name", "os_name", "cpu_name"]
+)
+_CPU_PLACEHOLDER = "<cpu>"
 
 
-class QuadTupleDpkgArchitecture(_QuadTuple):
+class CPUDetail:
+
+    def __init__(
+        self,
+        debian_name: str,
+        gnu_name: str,
+        config_guess_regex: str,
+        bits: int,
+        endianness: str,
+    ) -> None:
+        self.debian_name = debian_name
+        self.gnu_name = gnu_name
+        self.config_guess_regex = config_guess_regex
+        self.bits = bits
+        self.endianness = endianness
+
+
+class QuadTupleDpkgArchitecture:
     """Implementation detail of ArchTable"""
+
+    def __init__(
+        self,
+        api_name: str,
+        libc_name: str,
+        os_name: str,
+        cpu_name: str,
+    ) -> None:
+        self.api_name = api_name
+        self.libc_name = libc_name
+        self.os_name = os_name
+        self.cpu_name = cpu_name
 
     def __contains__(self, item: object) -> bool:
         if isinstance(item, QuadTupleDpkgArchitecture):
             # This covers both equal and wildcard matches and semantically matches how dpkg does it
-            return self.api_name in ('any', item.api_name) \
-                   and self.libc_name in ('any', item.libc_name) \
-                   and self.os_name in ('any', item.os_name) \
-                   and self.cpu_name in ('any', item.cpu_name)
-        return super().__contains__(item)
+            return (
+                self.api_name in ("any", item.api_name)
+                and self.libc_name in ("any", item.libc_name)
+                and self.os_name in ("any", item.os_name)
+                and self.cpu_name in ("any", item.cpu_name)
+            )
+        return False
+
+    def debtuple(self) -> str:
+        return f"{self.api_name}-{self.libc_name}-{self.os_name}-{self.cpu_name}"
 
     @property
     def is_wildcard(self) -> bool:
-        return any(x == 'any' for x in self)
+        return (
+            self.api_name == "any"
+            or self.libc_name == "any"
+            or self.os_name == "any"
+            or self.cpu_name == "any"
+        )
+
+
+class DpkgArchitecture:
+    # Note the `DpkgArchitecture` deliberately do not fully support wildcards.
+    # Partly because they have unanswerable queries (how many bits do "any"
+    # CPU have?) and partly because DpkgArchTable refuse to return them.
+    #
+    # Still, the code tries to behave sensibly for architecture wildcards,
+    # since `DpkgArchitecture` is still used inside `DpkgArchTable` even
+    # for wildcards. This also explains why the wildcard behavior of this
+    # class is documented despite being internal-only.
+    #
+    # If you want wildcards definitions of this to be public, `DpkgArchTable`
+    # should be updated to return `DpkgArchitecture | DpkgArchitectureWildcard`
+    # with the latter being a new class introduced. Not convinced anyone has
+    # a use-case for it, which is why they were not introduced originally.
+    """
+    Representation of a dpkg architecture
+
+    This is also used internally by `DpkgArchTable` for wildcard, which is why
+    wildcards are partially supported. However, the wildcard variant of this
+    is never returned by any public method of `DpkgArchTable` nor is it part
+    of the public API.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        arch_tuple: QuadTupleDpkgArchitecture,
+        cputable: dict[str, CPUDetail],
+        ostable: dict[str, tuple[str, ...]],
+    ) -> None:
+        self._name = name
+        self._arch_tuple = arch_tuple
+        self._cputable = cputable
+        self._ostable = ostable
+
+    def debian_name(self) -> str:
+        """Name of the dpkg architecture or wildcard.
+
+        For dpkg architectures (that is, non-wildcards) this matches the name
+        that dpkg uses for it. Wildcards can have multiple names for the same
+        wildcard (`linux-any` & `any-linux-any` are both the same wildcard).
+
+        It is currently implementation defined which name variant is returned
+        by this method for wildcards. Callers should cope if the implementation
+        detail changes in the future.
+        """
+        return self._name
+
+    @property
+    def is_wildcard(self) -> bool:
+        """Whether this dpkg architecture is a form of wildcard"""
+        return self._arch_tuple.is_wildcard
+
+    def __eq__(self, other: object) -> bool:
+        if self is other:
+            return True
+        if isinstance(other, DpkgArchitecture):
+            return self._arch_tuple == other._arch_tuple
+        return super().__eq__(other)
+
+    def __contains__(self, item: object) -> bool:
+        if self is item:
+            return True
+        if isinstance(item, DpkgArchitecture):
+            return item._arch_tuple in self._arch_tuple
+        return False
+
+    def os_name(self) -> str:
+        """The OS name of this dpkg architecture
+
+        Matches the `ARCH_OS` value of `dpkg-architecture` output for
+        dpkg architectures.
+
+        Implementation detail: For wildcards, it can return `any`.
+        """
+        return self._arch_tuple.os_name
+
+    def debian_cpu_name(self) -> str:
+        """The Debian CPU name of this dpkg architecture
+
+        Matches the `ARCH_CPU` value of `dpkg-architecture` output for
+        dpkg architectures.
+
+        Note this is confusingly similar to the `debian_name()` for
+        some architectures. However, it is important to not mistakenly
+        use the wrong name here, `debian_name()` is the Debian name
+        for the architecture such as `armel` where as `debian_cpu_name()`
+        is the Debian name for the CPU such as `arm`.
+
+        Implementation detail: For wildcards, it can return `any`.
+        """
+        return self._arch_tuple.cpu_name
+
+    def cpu_bits(self) -> int:
+        """The CPU bits of this dpkg architecture
+
+        Matches the `ARCH_BITS` value of `dpkg-architecture` output for
+        dpkg architectures.
+
+        Implementation detail: For CPU wildcards, it will raise as there is
+        no clear single definition.
+        """
+        cpu = self.debian_cpu_name()
+        if cpu == "any":
+            raise TypeError("A CPU wildcard can multiple different CPU bits.")
+        assert cpu in self._cputable
+        return self._cputable[cpu].bits
+
+    def cpu_endianness(self) -> str:
+        """The CPU endianness of this dpkg architecture
+
+        Matches the `ARCH_ENDIAN` value of `dpkg-architecture` output for
+        dpkg architectures.
+
+        Implementation detail: For CPU wildcards, it will raise as there is
+        no clear single definition.
+        """
+        cpu = self.debian_cpu_name()
+        if cpu == "any":
+            raise TypeError("A CPU wildcard can multiple different CPU bits.")
+        assert cpu in self._cputable
+        return self._cputable[cpu].endianness
+
+    def multiarch(self) -> str:
+        """The multi-arch name of this dpkg architecture.
+
+        Matches the `*_MULTIARCH` value of `dpkg-architecture` output.
+
+        Implementation detail: Raises if this instance is a wildcard.
+        """
+        if self.is_wildcard:
+            raise TypeError("The multiarch name is undefined for wildcards.")
+        debtuple = self._arch_tuple
+        abi = debtuple.api_name
+        libc = debtuple.libc_name
+        osname = debtuple.os_name
+        cpu = debtuple.cpu_name
+
+        assert cpu in self._cputable
+        assert f"{abi}-{libc}-{osname}" in self._ostable
+        gnutriplet = "-".join(
+            (self._cputable[cpu].gnu_name, self._ostable[f"{abi}-{libc}-{osname}"][0])
+        )
+        return gnutriplet.replace("i686", "i386")
+
+    def __getitem__(self, item: str) -> str:
+        if self.is_wildcard:
+            # Did not bother implementing this for wildcards as `DpkgArchTable`
+            # does not need it, and it is mostly a `dpkg-architecture` translation
+            # convenience.
+            raise TypeError(f"Cannot resolve {item} for wildcards")
+        return _DPKG_ARCHITECTURE_KEYS[item](self)
+
+
+_DPKG_ARCHITECTURE_KEYS: dict[
+    str, collections.abc.Callable[[DpkgArchitecture], str]
+] = {
+    # Feel free to add more keys here after defining the relevant method.
+    "ARCH": lambda da: da.debian_name(),
+    "ARCH_BITS": lambda da: str(da.cpu_bits()),
+    "ARCH_CPU": lambda da: da.debian_cpu_name(),
+    "ARCH_ENDIAN": lambda da: da.cpu_endianness(),
+    "ARCH_OS": lambda da: da.os_name(),
+}
 
 
 class DpkgArchTable:
 
-    def __init__(self,
-                 arch2tuple: dict[str, QuadTupleDpkgArchitecture],
-                 cputable: dict[str, tuple[str, ...]],
-                 ostable: dict[str, tuple[str, ...]]
-                ) -> None:
+    def __init__(
+        self,
+        arch2tuple: dict[str, DpkgArchitecture],
+        valid_architectures: list[DpkgArchitecture],
+        cputable: dict[str, CPUDetail],
+        ostable: dict[str, tuple[str, ...]],
+    ) -> None:
         self._arch2table = arch2tuple
+        self._valid_architectures = valid_architectures
         self._cputable = cputable
         self._ostable = ostable
-        self._wildcard_cache: dict[str, QuadTupleDpkgArchitecture] = {
-            'any': QuadTupleDpkgArchitecture('any', 'any', 'any', 'any')
+        self._wildcard_cache: dict[str, DpkgArchitecture] = {
+            "any": DpkgArchitecture(
+                "any",
+                QuadTupleDpkgArchitecture("any", "any", "any", "any"),
+                cputable,
+                ostable,
+            )
         }
 
     @classmethod
-    def load_arch_table(cls,
-                        path: str | PathLike[str] = '/usr/share/dpkg') -> DpkgArchTable:
+    def load_arch_table(
+        cls, path: str | PathLike[str] = "/usr/share/dpkg"
+    ) -> DpkgArchTable:
         # NOTE! This method is stubbed in including doctests to support non-Debian systems
         #   See conftest.py for the concrete implementation and the limited data set available.
         """Load the Dpkg Architecture Table
@@ -88,26 +307,53 @@ class DpkgArchTable:
         >>> arch_table.matches_architecture("amd64", "any")
         True
 
+        >>> # It is also possible to lookup DpkgArchitecture objects
+        >>> armel = arch_table["armel"]
+        >>> armel.debian_name()
+        'armel'
+        >>> armel.debian_cpu_name()
+        'arm'
+        >>> armel.os_name()
+        'linux'
+        >>> armel.cpu_bits()
+        32
+        >>> armel.cpu_endianness()
+        'little'
+        >>> # also supports partial `dpkg-architecture` names as aliases
+        >>> armel["ARCH_OS"]
+        'linux'
+
+        >>> # Wildcards are not supported in this mode currently. This is a deliberate choice,
+        >>> # since wildcards are special (multiple names point to the same alias, they match
+        >>> # multiple architectures, so some queries are unanswerable like bits and endianness)
+        >>> arch_table["linux-any"]
+        Traceback (most recent call last):
+            ...
+        KeyError: 'linux-any'
+
+
         The method assumes the dpkg "tuple arch" format version 1.0 or the older triplet format.
 
         :param path: Choose a different directory for loading the architecture data.  The provided
           directory must contain the architecture data files from dpkg (such as "tupletable" and
           "cputable")
         """
-        tupletable_path = os.path.join(path, 'tupletable')
-        ostable_path = os.path.join(path, 'ostable')
-        cputable_path = os.path.join(path, 'cputable')
+        tupletable_path = os.path.join(path, "tupletable")
+        ostable_path = os.path.join(path, "ostable")
+        cputable_path = os.path.join(path, "cputable")
         triplet_compat = False
         if not os.path.exists(tupletable_path):
-            triplettable_path = os.path.join(path, 'triplettable')
+            triplettable_path = os.path.join(path, "triplettable")
             if os.path.join(triplettable_path):
                 triplet_compat = True
                 tupletable_path = triplettable_path
 
-        with open(tupletable_path, encoding='utf-8') as tuple_fd,\
-                open(ostable_path, encoding='utf-8') as os_fd,\
-                open(cputable_path, encoding='utf-8') as cpu_fd:
-            return cls._from_file(tuple_fd, os_fd, cpu_fd, triplet_compat=triplet_compat)
+        with open(tupletable_path, encoding="utf-8") as tuple_fd, open(
+            ostable_path, encoding="utf-8"
+        ) as os_fd, open(cputable_path, encoding="utf-8") as cpu_fd:
+            return cls._from_file(
+                tuple_fd, os_fd, cpu_fd, triplet_compat=triplet_compat
+            )
 
     @classmethod
     def _from_file(
@@ -115,18 +361,41 @@ class DpkgArchTable:
         tuple_table_fd: IO[str],
         os_table_fd: IO[str],
         cpu_table_fd: IO[str],
-        triplet_compat: bool = False
+        triplet_compat: bool = False,
     ) -> DpkgArchTable:
-        arch2tuple: dict[str, QuadTupleDpkgArchitecture] = {}
-        cputable = {} # Dict[str, Tuple[str, ...]]
-        ostable = {} # Dict[str, Tuple[str, ...]]
+        arch2tuple: dict[str, DpkgArchitecture] = {}
+        cputable: dict[str, CPUDetail] = {}
+        ostable: dict[str, tuple[str, ...]] = {}
 
         for row in _parse_table_file(os_table_fd):
             ostable[row[0]] = tuple(row[1:])
         for row in _parse_table_file(cpu_table_fd):
-            cputable[row[0]] = tuple(row[1:])
+            debian_name = row[0]
+            cputable[debian_name] = CPUDetail(
+                debian_name,
+                row[1],
+                row[2],
+                int(row[3]),
+                row[4],
+            )
 
-        cpu_list = list(cputable.keys())
+        # Some tuples are not "valid" despite being readable from the tuple table.
+        # At the time of writing "freebsd-riscv" is not present in the output of
+        # `dpkg-architecture -L` despite being a debtuple that can be resolved.
+        #
+        # Not clear to me why, but Dpkg::Arch::get_valid_arches resolves tuples
+        # by iterating over OSes + CPUs and generating the tuple names from that.
+        # This filters out freebsd-riscv despite being listed in the `tupletable`
+        # file.
+        #
+        # Note that `Dpkg::Arch::debtuple_to_debarch` can still resolve invalid
+        # architectures, which is why we have a separate list for valid archs.
+        valid_tuples = frozenset(
+            f"{os_name}-{cpu}" for os_name, cpu in itertools.product(ostable, cputable)
+        )
+        valid_architectures = []
+
+        cpu_list = list(cputable)
         for row in _parse_table_file(tuple_table_fd):
             # Manual unpack (so we support new columns)
             dpkg_tuple = row[0]
@@ -135,41 +404,91 @@ class DpkgArchTable:
             if triplet_compat:
                 dpkg_tuple = "base-" + dpkg_tuple
 
-            if '<cpu>' in dpkg_tuple:
+            if _CPU_PLACEHOLDER in dpkg_tuple:
                 for cpu_name in cpu_list:
-                    debtuple_cpu = dpkg_tuple.replace('<cpu>', cpu_name)
-                    dpkg_arch_cpu = dpkg_arch.replace('<cpu>', cpu_name)
+                    debtuple_cpu = dpkg_tuple.replace(_CPU_PLACEHOLDER, cpu_name)
+                    dpkg_arch_cpu = dpkg_arch.replace(_CPU_PLACEHOLDER, cpu_name)
                     if dpkg_arch_cpu not in arch2tuple:
-                        arch2tuple[dpkg_arch_cpu] = QuadTupleDpkgArchitecture(
-                            *debtuple_cpu.split('-', 3)
+                        deb_tuple = QuadTupleDpkgArchitecture(
+                            *debtuple_cpu.split("-", 3)
                         )
-            else:
-                arch2tuple[dpkg_arch] = QuadTupleDpkgArchitecture(*dpkg_tuple.split('-', 3))
-        return DpkgArchTable(arch2tuple, cputable, ostable)
 
-    def _dpkg_wildcard_to_tuple(self, arch: str) -> QuadTupleDpkgArchitecture:
+                        da = DpkgArchitecture(
+                            dpkg_arch_cpu,
+                            deb_tuple,
+                            cputable,
+                            ostable,
+                        )
+                        arch2tuple[dpkg_arch_cpu] = da
+                        if deb_tuple.debtuple() in valid_tuples:
+                            valid_architectures.append(da)
+            else:
+                deb_tuple = QuadTupleDpkgArchitecture(*dpkg_tuple.split("-", 3))
+                da = DpkgArchitecture(
+                    dpkg_arch,
+                    deb_tuple,
+                    cputable,
+                    ostable,
+                )
+                arch2tuple[dpkg_arch] = da
+                if deb_tuple.debtuple() in valid_tuples:
+                    valid_architectures.append(da)
+        return DpkgArchTable(arch2tuple, valid_architectures, cputable, ostable)
+
+    def _resolve_dpkg_wildcard(self, arch: str) -> DpkgArchitecture:
         try:
             return self._wildcard_cache[arch]
         except KeyError:
             pass
 
-        arch_tuple = arch.split('-', 3)
-        if 'any' in arch_tuple:
+        arch_tuple = arch.split("-", 3)
+        if "any" in arch_tuple:
             # This loop was written with the wildcard 'any' is always pre-cached.
             # (it might still work)
             while len(arch_tuple) < 4:
-                arch_tuple.insert(0, 'any')
-            result = QuadTupleDpkgArchitecture(*arch_tuple)
+                arch_tuple.insert(0, "any")
+            result = DpkgArchitecture(
+                arch,
+                QuadTupleDpkgArchitecture(*arch_tuple),
+                self._cputable,
+                self._ostable,
+            )
         else:
-            result = self._dpkg_arch_to_tuple(arch)
+            result = self._resolve_dpkg_arch(arch)
         self._wildcard_cache[arch] = result
         return result
 
-    def _dpkg_arch_to_tuple(self, dpkg_arch: str) -> QuadTupleDpkgArchitecture:
+    def _resolve_dpkg_arch(self, dpkg_arch: str) -> DpkgArchitecture:
         if dpkg_arch.startswith("linux-"):
             dpkg_arch = dpkg_arch[6:]
 
         return self._arch2table[dpkg_arch]
+
+    def all_valid_dpkg_architectures(
+        self,
+    ) -> collections.abc.Iterator[DpkgArchitecture]:
+        """Returns the list of valid dpkg architectures
+
+        This method is the closest match to dpkg's Dpkg::Arch::get_valid_arches function.
+        """
+        yield from self._valid_architectures
+
+    def __getitem__(self, item: str) -> DpkgArchitecture:
+        # Deliberately, we do not return wild cards here. See rationale in the
+        # comment above the docstring for `DpkgArchitecture`. Remember to update
+        # the docstring for `DpkgArchTable` if wildcards are ever returned.
+        try:
+            return self._resolve_dpkg_arch(item)
+        except KeyError:
+            # Might be tempting to the original error, but can turn `linux-any` in to `any` which
+            # is wrong.
+            raise KeyError(item) from None
+
+    def get(self, item: str) -> DpkgArchitecture | None:
+        try:
+            return self[item]
+        except KeyError:
+            return None
 
     def dpkg_arch_to_multiarch(self, dpkg_arch: str) -> str:
         """Return the multiarch name for a given dpkg architecture [debarch_to_multiarch]
@@ -185,19 +504,7 @@ class DpkgArchTable:
         :param dpkg_arch: A string representing a dpkg architecture.
         :returns: The multiarch name corresponding to the dpkg architecture.
         """
-        debtuple = self._arch2table[dpkg_arch]
-        abi = debtuple.api_name
-        libc = debtuple.libc_name
-        osname = debtuple.os_name
-        cpu = debtuple.cpu_name
-
-        assert cpu in self._cputable
-        assert f'{abi}-{libc}-{osname}' in self._ostable
-        gnutriplet = '-'.join((
-                             self._cputable[cpu][0],
-                             self._ostable[f'{abi}-{libc}-{osname}'][0]
-                         ))
-        return gnutriplet.replace('i686', 'i386')
+        return self._resolve_dpkg_arch(dpkg_arch).multiarch()
 
     def matches_architecture(self, architecture: str, alias: str) -> bool:
         """Determine if a dpkg architecture matches another architecture or a wildcard [debarch_is]
@@ -257,16 +564,18 @@ class DpkgArchTable:
                   The method returns False if `architecture` is not a known dpkg architecture,
                   or it is a wildcard.
         """
-        if alias in ('any', architecture):
+        if alias in ("any", architecture):
             # Dpkg::Arch has this shortcut too, which does not check whether they are valid
             # architectures.
             return True
         try:
-            dpkg_arch = self._dpkg_arch_to_tuple(architecture)
-            dpkg_wildcard = self._dpkg_wildcard_to_tuple(alias)
+            dpkg_arch = self._resolve_dpkg_arch(architecture)
+            dpkg_wildcard = self._resolve_dpkg_wildcard(alias)
         except KeyError:
             return False
-        return dpkg_arch in dpkg_wildcard
+        if dpkg_arch in dpkg_wildcard:
+            return True
+        return False
 
     def architecture_equals(self, arch1: str, arch2: str) -> bool:
         """Determine whether two dpkg architecture are exactly the same [debarch_eq]
@@ -305,15 +614,18 @@ class DpkgArchTable:
             # architectures.
             return True
         try:
-            dpkg_arch1 = self._dpkg_arch_to_tuple(arch1)
-            dpkg_arch2 = self._dpkg_arch_to_tuple(arch2)
+            dpkg_arch1 = self._resolve_dpkg_arch(arch1)
+            dpkg_arch2 = self._resolve_dpkg_arch(arch2)
         except KeyError:
             return False
         return dpkg_arch1 == dpkg_arch2
 
-    def architecture_is_concerned(self, architecture: str, architecture_restrictions: Iterable[str],
-                                  allow_mixing_positive_and_negative: bool = False,
-                                  ) -> bool:
+    def architecture_is_concerned(
+        self,
+        architecture: str,
+        architecture_restrictions: Iterable[str],
+        allow_mixing_positive_and_negative: bool = False,
+    ) -> bool:
         """Determine if a dpkg architecture is part of a list of restrictions [debarch_is_concerned]
 
         This method is the closest match to dpkg's Dpkg::Arch::debarch_is_concerned function.
@@ -362,17 +674,17 @@ class DpkgArchTable:
         arch_restriction_iter = iter(architecture_restrictions)
 
         try:
-            dpkg_arch = self._dpkg_arch_to_tuple(architecture)
+            dpkg_arch = self._resolve_dpkg_arch(architecture)
         except KeyError:
             return False
 
         for arch_restriction in arch_restriction_iter:
             # Should not happen in practice, but remove the special-case to avoid IndexError
             # (dpkg assumes invalid/unknown input does not match, so we can use a "continue" here)
-            if arch_restriction == '':
+            if arch_restriction == "":
                 continue
 
-            if arch_restriction[0] == '!':
+            if arch_restriction[0] == "!":
                 negative_match_seen = True
             else:
                 positive_match_seen = True
@@ -387,12 +699,12 @@ class DpkgArchTable:
             verdict_if_matched = True
             arch_restriction_positive = arch_restriction
 
-            if arch_restriction[0] == '!':
+            if arch_restriction[0] == "!":
                 verdict_if_matched = False
                 arch_restriction_positive = arch_restriction[1:]
 
             try:
-                dpkg_wildcard = self._dpkg_wildcard_to_tuple(arch_restriction_positive)
+                dpkg_wildcard = self._resolve_dpkg_wildcard(arch_restriction_positive)
             except KeyError:
                 continue
 
@@ -404,9 +716,15 @@ class DpkgArchTable:
                     # implementation by existing early now
                     return verdict
 
-        if not allow_mixing_positive_and_negative and positive_match_seen and negative_match_seen:
-            raise ValueError("architecture_restrictions contained mixed positive and negative"
-                             "restrictions (and allow_mixing_positive_and_negative was not True)")
+        if (
+            not allow_mixing_positive_and_negative
+            and positive_match_seen
+            and negative_match_seen
+        ):
+            raise ValueError(
+                "architecture_restrictions contained mixed positive and negative"
+                "restrictions (and allow_mixing_positive_and_negative was not True)"
+            )
 
         # If none of the restrictions directly matched the architecture, then this is now
         # a question of whether there was a negative match. If there was a negative match,
@@ -439,7 +757,7 @@ class DpkgArchTable:
         :returns: True the parameter is a known dpkg wildcard.
         """
         try:
-            dpkg_arch = self._dpkg_wildcard_to_tuple(wildcard)
+            dpkg_arch = self._resolve_dpkg_wildcard(wildcard)
         except KeyError:
             return False
 
