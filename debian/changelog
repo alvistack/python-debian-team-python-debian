@@ -1,3 +1,17 @@
+python-debian (1.2.0) unstable; urgency=medium
+
+  [ Jelmer Vernooĳ ]
+  * gitlab-ci: use PyPI API token auth for uploads
+
+  [ Niels Thykier ]
+  * Disable oldoldstable CI job, since oldoldstable is no longer available
+  * Apply fix to work around mypy test failures.
+  * Improve dpkg architecture support. Add ability to look up some
+    dpkg architecture details (like OS name or CPU bits) for real
+    architectures. Wild-cards have not gotten any new features.
+
+ -- Niels Thykier <niels@thykier.net>  Wed, 28 Oct 2026 18:13:27 +0000
+
 python-debian (1.1.1) unstable; urgency=medium
 
   [ Stuart Prescott ]
