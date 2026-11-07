@@ -834,7 +834,6 @@ with open("test_deb822.pickle", "wb") as fh:
                               cls: type[deb822.Deb822],
                               **kwargs: Any) -> None:
         """Ensure iter_paragraphs consistency"""
-        
         with open(filename, 'rb') as fh:
             packages_content = fh.read()
 
@@ -869,10 +868,12 @@ with open("test_deb822.pickle", "wb") as fh:
         self._test_iter_paragraphs(find_test_file("test_Packages"),
                                    deb822.Packages,
                                    use_apt_pkg=True, shared_storage=True)
+
     def test_iter_paragraphs_apt_no_shared_storage_packages(self) -> None:
         self._test_iter_paragraphs(find_test_file("test_Packages"),
                                    deb822.Packages,
                                    use_apt_pkg=True, shared_storage=False)
+
     def test_iter_paragraphs_no_apt_no_shared_storage_packages(self) -> None:
         self._test_iter_paragraphs(find_test_file("test_Packages"),
                                    deb822.Packages,
@@ -882,10 +883,12 @@ with open("test_deb822.pickle", "wb") as fh:
         self._test_iter_paragraphs(find_test_file("test_Sources"),
                                    deb822.Sources,
                                    use_apt_pkg=True, shared_storage=True)
+
     def test_iter_paragraphs_apt_no_shared_storage_sources(self) -> None:
         self._test_iter_paragraphs(find_test_file("test_Sources"),
                                    deb822.Sources,
                                    use_apt_pkg=True, shared_storage=False)
+
     def test_iter_paragraphs_no_apt_no_shared_storage_sources(self) -> None:
         self._test_iter_paragraphs(find_test_file("test_Sources"),
                                    deb822.Sources,
@@ -900,7 +903,7 @@ with open("test_deb822.pickle", "wb") as fh:
             next(generator)
 
     def test_parser_limit_fields(self) -> None:
-        wanted_fields = [ 'Package', 'MD5sum', 'Filename', 'Description' ]
+        wanted_fields = ['Package', 'MD5sum', 'Filename', 'Description']
         deb822_ = deb822.Deb822(UNPARSED_PACKAGE.splitlines(), wanted_fields)
 
         assert sorted(wanted_fields) == sorted(deb822_.keys())
@@ -909,7 +912,7 @@ with open("test_deb822.pickle", "wb") as fh:
             assert PARSED_PACKAGE[key] == deb822_[key]
 
     def test_iter_paragraphs_limit_fields(self) -> None:
-        wanted_fields = [ 'Package', 'MD5sum', 'Filename', 'Tag' ]
+        wanted_fields = ['Package', 'MD5sum', 'Filename', 'Tag']
 
         for deb822_ in deb822.Deb822.iter_paragraphs(
                 UNPARSED_PACKAGE.splitlines(), wanted_fields):
@@ -1276,6 +1279,24 @@ Description: python modules to work with Debian-related data formats
         assert d["Package-List"] == [{"package": "pkg", "package-type": "deb", "section": "section", "priority": "priority", "_other": "arch=all essential=yes"}]
         assert str(d) == text
 
+    def test_multivalued_copy(self) -> None:
+        """Ensure multivalued items can be copied"""
+
+        d = deb822.Dsc()
+        d['Files'] = [{'md5sum': 'deadbeef', 'size': '9605', 'name': 'bad\n'}]   # type: ignore
+
+        c = d.copy()
+        self.assertWellParsed(c, d)
+
+        # the code has the ability to have non-multiline items too
+        # a Dsc does not have a Files entry that looks like this
+        # but we can use it to test
+        d = deb822.Dsc()
+        d['Files'] = {'md5sum': 'deadbeef', 'size': '9605', 'name': 'bad\n'}   # type: ignore
+
+        c = d.copy()
+        self.assertWellParsed(c, d)
+
     def _test_iter_paragraphs_comments(self, paragraphs: list[deb822.Deb822]) -> None:
         assert len(paragraphs) == len(PARSED_PARAGRAPHS_WITH_COMMENTS)
         for i in range(len(paragraphs)):
@@ -1503,7 +1524,8 @@ class TestPkgRelations:
                             [rel({'name': 'html2ps'})],
                             [rel({'name': 't1-cyrillic'})],
                             [rel({'name': 'texlive-base-bin'})],
-                        ]
+                        ],
+                    'static-built-using': [],
                     }
             self.assertPkgDictEqual(rel1, pkg1.relations)
             pkg2 = next(pkgs)
@@ -1524,27 +1546,44 @@ class TestPkgRelations:
                     'provides': [],
                     'recommends': [],
                     'replaces': [],
-                    'suggests': []
+                    'suggests': [],
+                    'static-built-using': [],
                     }
             self.assertPkgDictEqual(rel2, pkg2.relations)
             pkg3 = next(pkgs)
-            dep3 = [
-                    [rel({'name': 'dcoprss', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'kdenetwork-kfile-plugins', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'kdict', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'kdnssd', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'kget', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'knewsticker', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'kopete', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'kpf', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'kppp', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'krdc', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'krfb', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'ksirc', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'kwifimanager', 'version': ('>=', '4:3.5.9-2')})],
-                    [rel({'name': 'librss1', 'version': ('>=', '4:3.5.9-2')})],
-                ]
-            assert dep3 == pkg3.relations['depends']
+            dep3 = {'breaks': [],
+                    'built-using': [
+                            [rel({'name': 'rustc', 'version': ('=', '1.85.0+dfsg3-1')})],
+                        ],
+                    'conflicts': [],
+                    'depends': [
+                        [rel({'name': 'dcoprss', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'kdenetwork-kfile-plugins', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'kdict', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'kdnssd', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'kget', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'knewsticker', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'kopete', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'kpf', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'kppp', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'krdc', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'krfb', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'ksirc', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'kwifimanager', 'version': ('>=', '4:3.5.9-2')})],
+                        [rel({'name': 'librss1', 'version': ('>=', '4:3.5.9-2')})],
+                    ],
+                    'enhances': [],
+                    'pre-depends': [],
+                    'provides': [],
+                    'recommends': [],
+                    'replaces': [],
+                    'suggests': [],
+                    'static-built-using': [
+                            [rel({'name': 'rust-ring', 'version': ('=', '0.17.14-2')})],
+                            [rel({'name': 'rustc', 'version': ('=', '1.85.0+dfsg3-1')})],
+                        ],
+                    }
+            assert dep3 == pkg3.relations
             f.close()
         if FORBID_MISSING_APT_PKG:
             # Don't permit this test to succeed if warnings about apt_pkg
