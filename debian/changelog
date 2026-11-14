@@ -1,3 +1,9 @@
+python-debian (1.2.0~bpo13+1) trixie-backports; urgency=medium
+
+  * Rebuild for trixie-backports.
+
+ -- Niels Thykier <niels@thykier.net>  Sat, 14 Nov 2026 08:07:24 +0000
+
 python-debian (1.2.0) unstable; urgency=medium
 
   [ Jelmer Vernooĳ ]
